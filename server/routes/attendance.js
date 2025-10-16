@@ -10,9 +10,19 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'employee_id, status, and date are required' });
   }
 
-  if (!['present', 'absent', 'half_day', 'leave'].includes(status)) {
+  // Map frontend status values to database ENUM values
+  const statusMap = {
+    'present': 'Present',
+    'absent': 'Absent',
+    'half_day': 'FH',
+    'leave': 'SH'
+  };
+
+  const dbStatus = statusMap[status.toLowerCase()];
+  if (!dbStatus) {
     return res.status(400).json({ 
-      error: 'Invalid status. Must be one of: present, absent, half_day, leave' 
+      error: 'Invalid status. Must be one of: present, absent, half_day, leave',
+      received: status
     });
   }
 
@@ -33,44 +43,123 @@ router.post('/', async (req, res) => {
          check_out = VALUES(check_out),
          notes = VALUES(notes),
          updated_at = CURRENT_TIMESTAMP`,
-      [employee_id, date, status, check_in || null, check_out || null, notes || null]
+      [employee_id, date, dbStatus, check_in || null, check_out || null, notes || null]
     );
 
     // Get the updated record
     const [record] = await db.query(
-      'SELECT * FROM attendance WHERE id = ?',
-      [result.insertId]
+      `SELECT a.*, e.name as employee_name, e.place, 
+              COALESCE(e.total_leaves, 0) as totalLeaves
+       FROM attendance a
+       JOIN employees e ON a.employee_id = e.id
+       WHERE a.id = ?`,
+      [result.insertId || (result[0] && result[0].insertId)]
     );
 
-    res.status(201).json(record[0] || { id: result.insertId, employee_id, date, status, check_in, check_out, notes });
+    res.status(201).json(record[0] || { 
+      id: result.insertId, 
+      employee_id, 
+      date, 
+      status: dbStatus, 
+      check_in, 
+      check_out, 
+      notes 
+    });
   } catch (error) {
     console.error('Error marking attendance:', error);
-    res.status(500).json({ error: 'Error marking attendance', details: error.message });
+    res.status(500).json({ 
+      error: 'Error marking attendance', 
+      details: error.message,
+      code: error.code,
+      sqlState: error.sqlState,
+      sqlMessage: error.sqlMessage
+    });
   }
 });
 
-// Get attendance for a specific month
+// Get attendance for a specific date or date range
 router.get('/', async (req, res) => {
-  console.log('Received request with query params:', req.query);
+  const { date, startDate, endDate } = req.query;
   
+  // If specific date is provided
+  if (date) {
+    // Validate date format (YYYY-MM-DD)
+    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateRegex.test(date)) {
+      return res.status(400).json({ 
+        error: 'Invalid date format. Use YYYY-MM-DD',
+        example: '/api/attendance?date=2025-10-16'
+      });
+    }
+
+    try {
+      const [attendance] = await db.query(
+        `SELECT a.*, e.name as employee_name, e.place, 
+                COALESCE(e.total_leaves, 0) as totalLeaves
+         FROM attendance a
+         JOIN employees e ON a.employee_id = e.id
+         WHERE a.date = ?
+         ORDER BY e.name`,
+        [date]
+      );
+      
+      return res.json(attendance);
+    } catch (error) {
+      console.error('Error fetching attendance:', error);
+      return res.status(500).json({ 
+        error: 'Error fetching attendance', 
+        details: error.message 
+      });
+    }
+  }
+  // If date range is provided
+  else if (startDate && endDate) {
+    try {
+      const [attendance] = await db.query(
+        `SELECT a.*, e.name as employee_name, e.place, 
+                COALESCE(e.total_leaves, 0) as totalLeaves
+         FROM attendance a
+         JOIN employees e ON a.employee_id = e.id
+         WHERE a.date BETWEEN ? AND ?
+         ORDER BY a.date, e.name`,
+        [startDate, endDate]
+      );
+      
+      return res.json(attendance);
+    } catch (error) {
+      console.error('Error fetching attendance by range:', error);
+      return res.status(500).json({ 
+        error: 'Error fetching attendance by range', 
+        details: error.message 
+      });
+    }
+  }
+  
+  // If no valid parameters provided
+  return res.status(400).json({
+    error: 'Either date or startDate and endDate parameters are required',
+    examples: [
+      '/api/attendance?date=2025-10-16',
+      '/api/attendance?startDate=2025-10-01&endDate=2025-10-31'
+    ]
+  });
+});
+
+// Get attendance by month and year (for backward compatibility)
+router.get('/monthly', async (req, res) => {
   const { month, year } = req.query;
   
-  // Basic validation
   if (!month || !year) {
-    console.log('Missing month or year parameters');
     return res.status(400).json({ 
       error: 'Both month and year parameters are required',
-      received: { month, year }
+      example: '/api/attendance/monthly?month=10&year=2025'
     });
   }
   
-  // Convert to numbers
   const monthNum = parseInt(month, 10);
   const yearNum = parseInt(year, 10);
   
-  // Validate month and year
   if (isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
-    console.log('Invalid month:', monthNum);
     return res.status(400).json({ 
       error: 'Invalid month. Must be between 1 and 12',
       received: month
@@ -78,7 +167,6 @@ router.get('/', async (req, res) => {
   }
   
   if (isNaN(yearNum) || yearNum < 2000 || yearNum > 2100) {
-    console.log('Invalid year:', yearNum);
     return res.status(400).json({ 
       error: 'Invalid year. Must be between 2000 and 2100',
       received: year
@@ -86,33 +174,22 @@ router.get('/', async (req, res) => {
   }
   
   try {
-    console.log(`Fetching attendance for ${monthNum}/${yearNum}`);
+    const [attendance] = await db.query(
+      `SELECT a.*, e.name as employee_name, e.place, 
+              COALESCE(e.total_leaves, 0) as totalLeaves
+       FROM attendance a
+       JOIN employees e ON a.employee_id = e.id
+       WHERE MONTH(a.date) = ? AND YEAR(a.date) = ?
+       ORDER BY a.date, e.name`,
+      [monthNum, yearNum]
+    );
     
-    // Use the correct column name total_leaves from the database
-    const query = `
-      SELECT 
-        a.*, 
-        e.name as employee_name, 
-        e.place, 
-        COALESCE(e.total_leaves, 0) as totalLeaves
-      FROM attendance a
-      JOIN employees e ON a.employee_id = e.id
-      WHERE MONTH(a.date) = ? AND YEAR(a.date) = ?
-      ORDER BY a.date, e.name
-    `;
-    
-    console.log('Executing query:', query, 'with params:', [monthNum, yearNum]);
-    
-    const [rows] = await db.query(query, [monthNum, yearNum]);
-    console.log(`Found ${rows.length} attendance records`);
-    
-    res.json(rows);
+    res.json(attendance);
   } catch (error) {
-    console.error('Error fetching attendance:', error);
+    console.error('Error fetching monthly attendance:', error);
     res.status(500).json({ 
-      error: 'Error fetching attendance',
-      details: error.message,
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
+      error: 'Error fetching monthly attendance', 
+      details: error.message 
     });
   }
 });

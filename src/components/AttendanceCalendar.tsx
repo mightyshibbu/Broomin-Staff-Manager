@@ -63,20 +63,21 @@ const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({ onDateSelect, s
       return "no-data";
     }
 
-    // Ensure all records have the expected structure
-    const validRecords = records.filter(
-      (r) => r && typeof r === 'object' && 'status' in r
-    );
+    // Get the first valid record (for a specific date, there should be only one record per employee)
+    const record = records[0];
+    if (!record || typeof record !== 'object' || !('status' in record)) {
+      return "no-data";
+    }
 
-    if (validRecords.length === 0) return "no-data";
-
-    const presentCount = validRecords.filter((r) => r.status === "present").length;
-    const halfDayCount = validRecords.filter((r) => r.status === "half_day").length;
-    const absentCount = validRecords.filter((r) => r.status === "absent").length;
-
-    if (presentCount > 0) return "present";
-    if (halfDayCount > 0) return "half_day";
-    if (absentCount > 0) return "absent";
+    // Normalize the status to match our statusColors keys
+    const status = String(record.status).toLowerCase();
+    
+    // Map all possible status values to our standard ones
+    if (status === 'present' || status === 'Present') return "present";
+    if (status === 'absent' || status === 'Absent') return "absent";
+    if (status === 'half_day' || status === 'fh' || status === 'sh') return "half_day";
+    if (status === 'leave') return "absent"; // Map leave to absent for coloring
+    
     return "no-data";
   };
 

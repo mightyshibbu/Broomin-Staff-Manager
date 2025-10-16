@@ -42,7 +42,7 @@ A comprehensive staff management system with attendance tracking, built with Rea
      - Server: db
      - Username: broomin_user
      - Password: broomin_password
-     - Database: broomin_db
+     - Database: broomin
 
 ## Project Structure
 
@@ -85,7 +85,7 @@ DB_HOST=db
 DB_PORT=3306
 DB_USER=broomin_user
 DB_PASSWORD=broomin_password
-DB_NAME=broomin_db
+DB_NAME=broomin
 
 # Server Configuration
 PORT=5000

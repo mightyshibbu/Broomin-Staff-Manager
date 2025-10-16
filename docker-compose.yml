@@ -6,14 +6,13 @@ services:
     container_name: broomin-mysql
     environment:
       MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: broomin_db
+      MYSQL_DATABASE: broomin
       MYSQL_USER: broomin_user
       MYSQL_PASSWORD: broomin_password
     ports:
       - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./server/db/initdb.d:/docker-entrypoint-initdb.d
     command: --default-authentication-plugin=mysql_native_password
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
@@ -40,19 +39,22 @@ services:
       - DB_HOST=mysql
       - DB_USER=broomin_user
       - DB_PASSWORD=broomin_password
-      - DB_NAME=broomin_db
+      - DB_NAME=broomin
       - DB_PORT=3306
+      - CORS_ORIGIN=http://localhost:5173
     depends_on:
       mysql:
         condition: service_healthy
     volumes:
       - ./server:/app
       - /app/node_modules
+    command: sh -c "npm run init-db && node server.js"
     healthcheck:
-      test: ["CMD", "node", "-e", "require('axios').get('http://localhost:5000/health').catch(() => process.exit(1))"]
+      test: ["CMD", "wget", "--spider", "http://localhost:5000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
   frontend:
     container_name: broomin-frontend

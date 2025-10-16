@@ -38,12 +38,27 @@ interface AttendanceTrackerProps {
 
 const STATUS_DISPLAY = (rec?: AttendanceRecord) => {
   if (!rec) return "Not Marked";
-  if (rec.status === "present") return "Present";
-  if (rec.status === "absent") return "Absent";
-  if (rec.status === "leave") return "Leave";
-  if (rec.status === "half_day") return rec.notes === "SH" ? "Half Day (SH)" : "Half Day (FH)";
-  return "Not Marked";
+
+  const status = rec.status?.toLowerCase();
+
+  switch (status) {
+    case "present":
+      return "Present";
+    case "absent":
+      return "Absent";
+    case "fh":
+      return "First Half";
+    case "sh":
+      return "Second Half";
+    case "half_day":
+      return rec.notes === "SH" ? "Second Half" : "First Half";
+    case "leave":
+      return "Leave";
+    default:
+      return "Not Marked";
+  }
 };
+
 
 const AttendanceTracker: React.FC<AttendanceTrackerProps> = ({ employees: propEmployees, onMarkAttendance = () => {} }) => {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());

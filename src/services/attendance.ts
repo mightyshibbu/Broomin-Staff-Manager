@@ -49,6 +49,16 @@ export const markAttendance = async (attendance: AttendanceRecord) => {
   }
 };
 
+// Helper function to normalize status values
+const normalizeStatus = (status: string): 'present' | 'absent' | 'half_day' | 'leave' => {
+  const statusLower = status.toLowerCase();
+  if (statusLower === 'present' || statusLower === 'p') return 'present';
+  if (statusLower === 'absent' || statusLower === 'a') return 'absent';
+  if (statusLower === 'half_day' || statusLower === 'h' || statusLower === 'fh' || statusLower === 'sh') return 'half_day';
+  if (statusLower === 'leave' || statusLower === 'l') return 'leave';
+  return 'absent'; // Default to absent for unknown statuses
+};
+
 export const getAttendanceByDate = async (date: string): Promise<AttendanceRecord[]> => {
   try {
     const response = await axios.get(`${API_BASE_URL}/api/attendance`, {
@@ -64,7 +74,7 @@ export const getAttendanceByDate = async (date: string): Promise<AttendanceRecor
     return response.data.map((record: any) => ({
       id: record.id,
       employee_id: record.employee_id,
-      status: record.status,
+      status: normalizeStatus(record.status),
       date: record.date,
       check_in: record.check_in,
       check_out: record.check_out,

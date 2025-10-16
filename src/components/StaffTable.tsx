@@ -29,16 +29,16 @@ interface Employee {
 }
 
 // Staff Form Modal (inline for now)
-const StaffFormModal = ({ 
-  title, 
-  employee, 
-  onSubmit, 
+const StaffFormModal = ({
+  title,
+  employee,
+  onSubmit,
   onCancel,
-  isSubmitting 
-}: { 
-  title: string; 
-  employee: Partial<Employee> | null; 
-  onSubmit: (data: Partial<Employee>) => void; 
+  isSubmitting
+}: {
+  title: string;
+  employee: Partial<Employee> | null;
+  onSubmit: (data: Partial<Employee>) => void;
   onCancel: () => void;
   isSubmitting: boolean;
 }) => {
@@ -95,7 +95,7 @@ const StaffFormModal = ({
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
-      
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <label className="text-sm font-medium">Name *</label>
@@ -123,12 +123,12 @@ const StaffFormModal = ({
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium">Joining Date *</label>
-          <Input 
-            name="joining_date" 
-            type="date" 
-            value={formData.joining_date ? formatDateForInput(formData.joining_date) : ''} 
-            onChange={handleChange} 
-            required 
+          <Input
+            name="joining_date"
+            type="date"
+            value={formData.joining_date ? formatDateForInput(formData.joining_date) : ''}
+            onChange={handleChange}
+            required
           />
         </div>
         <div className="space-y-2">
@@ -163,7 +163,7 @@ const StaffFormModal = ({
           </span>
         </div>
       </div>
-      
+
       <DialogFooter className="pt-4">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isSubmitting}>
           Cancel
@@ -213,7 +213,7 @@ const StaffTable = () => {
       'total_leaves',
     ];
     const missingFields = requiredFields.filter(field => newEmployee[field] === undefined);
-    
+
     if (missingFields.length > 0) {
       toastError(`Missing required fields: ${missingFields.join(', ')}`);
       return;
@@ -249,17 +249,30 @@ const StaffTable = () => {
       setIsSubmitting(false);
     }
   };
-
   const handleDelete = async () => {
     if (!selectedEmployee) return;
+
+    const id = selectedEmployee.id;
+
+    setIsSubmitting(true);
+
+    // Optimistic UI: close popup and remove from list immediately
+    setIsDeleteDialogOpen(false);
+    setSelectedEmployee(null);
+    setEmployees(prev => prev.filter(e => e.id !== id));
+
     try {
-      await deleteEmployee(selectedEmployee.id);
+      await deleteEmployee(id);
       toastSuccess("Employee deleted successfully");
-      setIsDeleteDialogOpen(false);
+      // Ensure canonical state from server
       await loadEmployees();
     } catch (error) {
       console.error("Error deleting employee:", error);
       toastError("Failed to delete employee");
+      // Re-sync in case optimistic update drifted
+      await loadEmployees();
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -332,7 +345,7 @@ const StaffTable = () => {
                     <TableCell className="font-medium">{employee.name}</TableCell>
                     <TableCell>{employee.age}</TableCell>
                     <TableCell className="capitalize">{employee.place}</TableCell>
-                    <TableCell>${employee.salary ? `${employee.salary.toLocaleString()}` : '-'}</TableCell>
+                    <TableCell>₹{employee.salary ? `${employee.salary.toLocaleString()}` : '-'}</TableCell>
                     <TableCell>
                       {formatTime(employee.job_time_from)} - {formatTime(employee.job_time_to)}
                     </TableCell>
@@ -351,11 +364,10 @@ const StaffTable = () => {
                     </TableCell>
                     <TableCell>
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                          employee.status === "active"
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${employee.status === "active"
                             ? "bg-green-100 text-green-800"
                             : "bg-red-100 text-red-800"
-                        }`}
+                          }`}
                       >
                         {employee.status === "active" ? (
                           <>
@@ -437,7 +449,13 @@ const StaffTable = () => {
       </Dialog>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+      <Dialog
+        open={isDeleteDialogOpen}
+        onOpenChange={(open) => {
+          setIsDeleteDialogOpen(open);
+          if (!open) setSelectedEmployee(null);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Confirm Deletion</DialogTitle>
@@ -445,7 +463,7 @@ const StaffTable = () => {
           <div className="py-4">
             <p className="text-sm text-muted-foreground">
               Are you sure you want to delete{" "}
-              <span className="font-medium text-foreground">{selectedEmployee?.name}</span>?  
+              <span className="font-medium text-foreground">{selectedEmployee?.name}</span>?
               This will permanently remove all associated data including attendance records.
             </p>
           </div>

@@ -20,7 +20,7 @@ const StaffInfoTab = () => {
         <h2 className="text-2xl font-semibold">Staff Management</h2>
         <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
           <DialogTrigger asChild>
-            <Button>Add Staff</Button>
+            {/* <Button>Add Staff</Button> */}
           </DialogTrigger>
           <StaffFormModal
             open={isCreateModalOpen}

@@ -55,17 +55,17 @@ const SalariesTab: React.FC = () => {
   const fetchAttendanceForMonth = async (date: Date) => {
     const month = date.getMonth() + 1; // JavaScript months are 0-indexed
     const year = date.getFullYear();
-    
+
     console.log(`Fetching attendance for ${month}/${year}`);
-    
+
     try {
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const url = new URL(`${baseUrl}/api/attendance`);
+      const url = new URL(`${baseUrl}/api/attendance/monthly`);
       url.searchParams.append('month', month.toString());
       url.searchParams.append('year', year.toString());
-      
+
       console.log('API URL:', url.toString());
-      
+
       const response = await axios.get(url.toString(), {
         headers: {
           'Accept': 'application/json',
@@ -73,17 +73,17 @@ const SalariesTab: React.FC = () => {
         },
         timeout: 10000 // 10 second timeout
       });
-      
+
       console.log('API Response:', response.status, response.data);
-      
+
       if (!Array.isArray(response.data)) {
         console.error('Unexpected response format:', response.data);
         throw new Error('Invalid response format from server');
       }
-      
+
       // Transform the data into a date-based structure with employee ID as key
       const attendanceByDate: Record<string, any[]> = {};
-      
+
       response.data.forEach((record: any) => {
         if (!record.date) {
           console.warn('Record missing date field:', record);
@@ -93,19 +93,26 @@ const SalariesTab: React.FC = () => {
           attendanceByDate[record.date] = [];
         }
         // Ensure employee_id is properly set from the record
-        if (!record.employee_id && record.employee_id !== 0) {
+        if (record.employee_id === undefined && record.employee_id !== 0) {
           console.warn('Record missing employee_id:', record);
           return;
         }
+
+        // Normalize the employee ID to match the format used in the employees list
+        let employeeId = record.employee_id;
+        if (typeof employeeId === 'string' && employeeId.startsWith('EMP')) {
+          employeeId = employeeId.substring(3);
+        }
+
         attendanceByDate[record.date].push({
           ...record,
-          employee_id: record.employee_id.toString() // Ensure consistent string comparison
+          employee_id: employeeId.toString()
         });
       });
-      
+
       console.log(`Processed ${response.data.length} records into ${Object.keys(attendanceByDate).length} dates`);
       console.log('Sample attendance data:', JSON.stringify(attendanceByDate, null, 2).substring(0, 500) + '...');
-      
+
       setAttendanceData(attendanceByDate);
       return attendanceByDate;
     } catch (error) {
@@ -126,126 +133,300 @@ const SalariesTab: React.FC = () => {
     return days.filter(day => !isWeekend(day)).length;
   };
 
+  // // Calculate salaries based on attendance and allocated leaves
+  // const calculateSalaries = (employees: Employee[], attendanceData: Record<string, any[]>): SalaryData[] => {
+  //   console.log('Calculating salaries with employees:', employees);
+  //   console.log('Attendance data:', attendanceData);
+
+  //   const start = startOfMonth(currentDate);
+  //   const end = endOfMonth(currentDate);
+  //   const totalWorkingDays = getWorkingDaysInMonth(currentDate);
+  //   console.log(`Total working days in month: ${totalWorkingDays} (${format(start, 'MMM yyyy')})`);
+
+  //   // Flatten attendance data into a single array of records
+  //   const allAttendance = Object.values(attendanceData).flat();
+
+  //   // Log all attendance records for debugging
+  //   console.log('All attendance records:', allAttendance);
+
+  //   return employees.map(employee => {
+  //     // Skip employees with invalid salary data
+  //     if (!employee.salary || isNaN(employee.salary)) {
+  //       console.warn(`Invalid salary for employee ${employee.id}:`, employee.salary);
+  //       console.log(`Employee data:`, employee);
+  //       return {
+  //         id: employee.id,
+  //         name: employee.name,
+  //         presentDays: 0,
+  //         halfDays: 0,
+  //         leaveDays: 0,
+  //         allocatedLeaves: 0,
+  //         effectiveWorkingDays: 0,
+  //         dailyRate: 0,
+  //         salary: 0,
+  //         netSalary: 0,
+  //         status: employee.status,
+  //         workingDays: totalWorkingDays
+  //       };
+  //     }
+
+  //     console.log(`\nProcessing employee: ${employee.id} - ${employee.name}`);
+  //     let presentDays = 0;
+  //     let halfDays = 0;
+  //     let leaveDays = 0;
+
+  //     // Get employee ID without 'EMP' prefix if it exists
+  //     const employeeId = employee.id.toString().replace(/^EMP/i, '');
+
+  //     // Get all attendance records for this employee
+  //     const allEmployeeAttendance = allAttendance.filter(record => {
+  //       if (!record.employee_id) return false;
+
+  //       // Handle both string and number employee IDs
+  //       const recordId = record.employee_id.toString().replace(/^EMP/i, '');
+  //       const match = recordId === employeeId;
+
+  //       if (match) {
+  //         console.log('Matching record:', record);
+  //       }
+
+  //       return match;
+  //     });
+
+  //     console.log(`Found ${allEmployeeAttendance.length} attendance records for ${employee.id}`);
+
+  //     // Process each attendance record for this employee
+  //     allEmployeeAttendance.forEach(record => {
+  //       const date = new Date(record.date);
+  //       if (isWeekend(date)) return; // Skip weekends
+
+  //       console.log(`Processing record for ${record.date}: ${record.status}`);
+
+  //       switch (record.status?.toLowerCase()) {
+  //         case 'present':
+  //           presentDays++;
+  //           break;
+  //         case 'half_day':
+  //         case 'half day':
+  //           halfDays++;
+  //           break;
+  //         case 'absent':
+  //         case 'leave':
+  //           leaveDays++;
+  //           break;
+  //       }
+  //     });
+
+  //     // Get allocated leaves from employee data (default to 0 if not set)
+  //     const allocatedLeaves = employee.total_leaves || 0;
+
+  //     // Calculate effective working days (total working days minus allocated leaves)
+  //     // But ensure we don't go below 1 to prevent division by zero
+  //     const effectiveWorkingDays = Math.max(1, totalWorkingDays - allocatedLeaves);
+
+  //     console.log(`Employee ${employee.id} - Present: ${presentDays}, Half-days: ${halfDays}, Leave: ${leaveDays}`);
+  //     console.log(`Total working days: ${totalWorkingDays}, Allocated leaves: ${allocatedLeaves}, Effective working days: ${effectiveWorkingDays}`);
+
+  //     // Calculate daily rate based on monthly salary and effective working days
+  //     const dailyRate = employee.salary / effectiveWorkingDays;
+
+  //     // Calculate net salary based on actual attendance
+  //     // Present days count as full days, half days count as 0.5 days
+  //     const presentAmount = presentDays * dailyRate;
+  //     const halfDayAmount = halfDays * dailyRate * 0.5;
+  //     const netSalary = presentAmount + halfDayAmount;
+
+  //     console.log(`Daily rate: ${dailyRate.toFixed(2)}, Present amount: ${presentAmount.toFixed(2)}, Half-day amount: ${halfDayAmount.toFixed(2)}, Net salary: ${netSalary.toFixed(2)}`);
+
+  //     return {
+  //       id: employee.id,
+  //       name: employee.name,
+  //       presentDays,
+  //       halfDays,
+  //       leaveDays,
+  //       allocatedLeaves,
+  //       effectiveWorkingDays,
+  //       dailyRate: parseFloat(dailyRate.toFixed(2)),
+  //       salary: employee.salary,
+  //       netSalary: Math.round(netSalary * 100) / 100,
+  //       status: employee.status,
+  //       workingDays: totalWorkingDays
+  //     };
+  //   });
+  // };
   // Calculate salaries based on attendance and allocated leaves
-  const calculateSalaries = (employees: Employee[], attendanceData: Record<string, any[]>): SalaryData[] => {
-    console.log('Calculating salaries with employees:', employees);
-    console.log('Attendance data:', attendanceData);
-    
-    const start = startOfMonth(currentDate);
-    const end = endOfMonth(currentDate);
-    const totalWorkingDays = getWorkingDaysInMonth(currentDate);
-    console.log(`Total working days in month: ${totalWorkingDays} (${format(start, 'MMM yyyy')})`);
-    
-    // Flatten attendance data into a single array of records
-    const allAttendance = Object.values(attendanceData).flat();
-    
-    return employees.map(employee => {
-      console.log(`\nProcessing employee: ${employee.id} - ${employee.name}`);
-      let presentDays = 0;
-      let halfDays = 0;
-      let leaveDays = 0;
-      
-      // Get all attendance records for this employee
-      const allEmployeeAttendance = allAttendance.filter(record => {
-        const recordId = record.employee_id?.toString() || '';
-        const employeeId = employee.id?.toString() || '';
-        return recordId === employeeId || 
-               recordId === `EMP${employeeId}` ||
-               `EMP${recordId}` === employeeId;
-      });
-      
-      console.log(`Found ${allEmployeeAttendance.length} attendance records for ${employee.id}`);
-      
-      // Process each attendance record for this employee
-      allEmployeeAttendance.forEach(record => {
-        const date = new Date(record.date);
-        if (isWeekend(date)) return; // Skip weekends
-        
-        console.log(`Processing record for ${record.date}: ${record.status}`);
-        
-        if (record.status === 'present') {
-          presentDays++;
-        } else if (record.status === 'half_day') {
-          halfDays++;
-        } else if (record.status === 'absent' || record.status === 'leave') {
-          leaveDays++;
-        }
-      });
-      
-      // Calculate working days after deducting allocated leaves
-      const allocatedLeaves = employee.totalLeaves || 0;
-      const effectiveWorkingDays = Math.max(0, totalWorkingDays - allocatedLeaves);
-      
-      console.log(`Employee ${employee.id} - Present: ${presentDays}, Half-days: ${halfDays}, Leave: ${leaveDays}`);
-      console.log(`Allocated leaves: ${allocatedLeaves}, Effective working days: ${effectiveWorkingDays}`);
-      
-      // Calculate daily rate based on effective working days
-      const dailyRate = effectiveWorkingDays > 0 ? (employee.salary / effectiveWorkingDays) : 0;
-      
-      // Calculate net salary based on actual attendance
-      const presentAmount = presentDays * dailyRate;
-      const halfDayAmount = halfDays * dailyRate * 0.5;
-      const netSalary = presentAmount + halfDayAmount;
-      
+const calculateSalaries = (employees: Employee[], attendanceData: Record<string, any[]>): SalaryData[] => {
+  console.log('Calculating salaries with employees:', employees);
+  console.log('Attendance data:', attendanceData);
+
+  const totalWorkingDays = getWorkingDaysInMonth(currentDate);
+  console.log(`Total working days in month: ${totalWorkingDays} (${format(startOfMonth(currentDate), 'MMM yyyy')})`);
+
+  // Flatten attendance data
+  const allAttendance = Object.values(attendanceData).flat();
+
+  return employees.map(employee => {
+    if (!employee.salary || isNaN(employee.salary)) {
+      console.warn(`Invalid salary for employee ${employee.id}:`, employee.salary);
       return {
         id: employee.id,
         name: employee.name,
-        presentDays,
-        halfDays,
-        leaveDays,
-        allocatedLeaves,
-        effectiveWorkingDays,
-        dailyRate: parseFloat(dailyRate.toFixed(2)),
-        salary: employee.salary,
-        netSalary: Math.round(netSalary * 100) / 100,
+        presentDays: 0,
+        halfDays: 0,
+        leaveDays: 0,
+        allocatedLeaves: 0,
+        effectiveWorkingDays: 0,
+        dailyRate: 0,
+        salary: 0,
+        netSalary: 0,
         status: employee.status,
         workingDays: totalWorkingDays
       };
-    });
-  };
+    }
 
+    console.log(`\nProcessing employee: ${employee.id} - ${employee.name}`);
+
+    const start = startOfMonth(currentDate);
+    const end = endOfMonth(currentDate);
+    const allWorkingDays = eachDayOfInterval({ start, end }).filter(day => !isWeekend(day));
+
+    // Match employee attendance
+    const employeeId = employee.id.toString().replace(/^EMP/i, '');
+    const employeeAttendance = allAttendance.filter(record => record.employee_id === employeeId);
+
+    const latestRecord = employeeAttendance[0] || {};
+    const totalAllowedLeaves = latestRecord.totalLeaves || 0;
+
+    const attendanceMap = new Map();
+    employeeAttendance.forEach(record => {
+      const date = new Date(record.date).toISOString().split('T')[0];
+      attendanceMap.set(date, record.status?.toLowerCase?.());
+    });
+
+    let presentDays = 0;
+    let halfDays = 0;
+    let leaveDays = 0;
+
+    allWorkingDays.forEach(day => {
+      const dateStr = day.toISOString().split('T')[0];
+      const status = attendanceMap.get(dateStr);
+
+      if (!status) return;
+
+      switch (status) {
+        case 'present':
+          presentDays++;
+          break;
+        case 'fh':
+        case 'sh':
+        case 'half_day':
+        case 'half-day':
+        case 'half day':
+          halfDays++;
+          break;
+        case 'absent':
+        case 'leave':
+          leaveDays++;
+          break;
+      }
+    });
+
+    // ✅ Formula Adjustment
+    const effectiveWorkingDays = totalWorkingDays - totalAllowedLeaves;
+    const dailyRate = effectiveWorkingDays > 0 ? (employee.salary / effectiveWorkingDays) : 0;
+    const netSalary = dailyRate * (presentDays + 0.5 * halfDays);
+
+    console.log(`Employee ${employee.id}:`);
+    console.log(`Present: ${presentDays}, Half-days: ${halfDays}, Leave: ${leaveDays}`);
+    console.log(`Working Days: ${totalWorkingDays}, Allowed: ${totalAllowedLeaves}, Effective: ${effectiveWorkingDays}`);
+    console.log(`Daily Rate: ₹${dailyRate.toFixed(2)}, Net: ₹${netSalary.toFixed(2)}`);
+
+    return {
+      id: employee.id,
+      name: employee.name,
+      presentDays,
+      halfDays,
+      leaveDays,
+      allocatedLeaves: totalAllowedLeaves,
+      effectiveWorkingDays,
+      dailyRate: parseFloat(dailyRate.toFixed(2)),
+      salary: employee.salary,
+      netSalary: Math.round(netSalary * 100) / 100,
+      status: employee.status,
+      workingDays: totalWorkingDays
+    };
+  });
+};
   // Fetch all necessary data
   const fetchSalaries = useCallback(async (date: Date) => {
     const monthKey = format(date, 'yyyy-MM');
     console.log(`Fetching salaries for ${monthKey}`);
-    
+
     try {
       setLoading(true);
-      
-      // Fetch employees if not already loaded
-      const empData = employees.length > 0 ? employees : await fetchEmployeeData();
-      
-      // Only fetch active employees
+
+      // Always fetch fresh employee data to ensure we have the latest information
+      const empData = await fetchEmployeeData();
+
+      // Only process active employees
       const activeEmployees = empData.filter((emp: any) => emp.status === 'active');
-      
+
+      if (activeEmployees.length === 0) {
+        console.log('No active employees found');
+        setSalaries([]);
+        return;
+      }
+
       // Fetch attendance data for the entire month
       const monthlyAttendance = await fetchAttendanceForMonth(date);
-      
+
       // Calculate salaries with the fetched attendance data
       const calculatedSalaries = calculateSalaries(activeEmployees, monthlyAttendance);
       setSalaries(calculatedSalaries);
-      
+
     } catch (error) {
       console.error('Error fetching salary data:', error);
       toast.error('Failed to load salary data');
+      setSalaries([]); // Clear salaries on error
     } finally {
       setLoading(false);
     }
-  }, [employees]);
+  }, []);
 
   // Refresh data when month changes
   useEffect(() => {
     const controller = new AbortController();
-    
-    // Only fetch if we have a valid date
+
+    // Only fetch if we have a valid date and employees are loaded
     if (currentDate) {
       fetchSalaries(currentDate);
     }
-    
+
     return () => {
       controller.abort();
     };
   }, [currentDate, fetchSalaries]);
+
+  // Initial data load
+  useEffect(() => {
+    const loadInitialData = async () => {
+      try {
+        setLoading(true);
+        const empData = await fetchEmployeeData();
+        // If no employees, set empty salaries
+        if (empData.length === 0) {
+          setSalaries([]);
+        }
+      } catch (error) {
+        console.error('Error loading initial data:', error);
+        toast.error('Failed to load employee data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadInitialData();
+  }, []);
 
   const handlePreviousMonth = () => {
     setCurrentDate(subMonths(currentDate, 1));
@@ -282,9 +463,9 @@ const SalariesTab: React.FC = () => {
             <Button variant="outline" size="sm" onClick={handleCurrentMonth}>
               Current Month
             </Button>
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               onClick={handleNextMonth}
               disabled={startOfMonth(currentDate).getTime() >= startOfMonth(new Date()).getTime()}
             >

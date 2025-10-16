@@ -1,8 +1,11 @@
-# Use Node.js LTS
-FROM node:18-alpine
+# Use Node.js 20 for better-sqlite3 compatibility
+FROM node:20-alpine
 
-# Install netcat for wait-for-db script
-RUN apk add --no-cache netcat-openbsd
+# Install build dependencies
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++
 
 # Set working directory
 WORKDIR /app

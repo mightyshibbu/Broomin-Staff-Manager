@@ -13,10 +13,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn, formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 import { fetchEmployees, Employee } from '@/services/api';
-import axios from 'axios';
+import { getAttendanceByDate } from '@/services/attendance';
+import { generateSampleAttendanceData } from '@/utils/sampleDataGenerator';
 
 interface SalaryData {
-  id: string;
+  id: string; 
   name: string;
   presentDays: number;
   halfDays: number;
@@ -45,9 +46,25 @@ const SalariesTab: React.FC = () => {
       setEmployees(data);
       return data;
     } catch (error) {
-      console.error('Error fetching employees:', error);
       toast.error('Failed to load employee data');
       return [];
+    }
+  };
+
+  // Add sample attendance data using the generator utility
+  const addSampleAttendance = async () => {
+    setLoading(true);
+    try {
+      const success = await generateSampleAttendanceData();
+      if (success) {
+        // Refresh the data after generating sample data
+        await fetchAttendanceForMonth(currentDate);
+      }
+    } catch (error) {
+      console.error('Error in addSampleAttendance:', error);
+      toast.error('Failed to add sample data');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -56,55 +73,80 @@ const SalariesTab: React.FC = () => {
     const month = date.getMonth() + 1; // JavaScript months are 0-indexed
     const year = date.getFullYear();
     
-    console.log(`Fetching attendance for ${month}/${year}`);
-    
     try {
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const url = new URL(`${baseUrl}/api/attendance`);
-      url.searchParams.append('month', month.toString());
-      url.searchParams.append('year', year.toString());
+      console.log(`Fetching attendance for ${month}/${year}`);
       
-      console.log('API URL:', url.toString());
+      // Get start and end of month
+      const startDate = new Date(year, month - 1, 1);
+      const endDate = new Date(year, month, 0);
       
-      const response = await axios.get(url.toString(), {
-        headers: {
-          'Accept': 'application/json',
-          'Cache-Control': 'no-cache'
-        },
-        timeout: 10000 // 10 second timeout
-      });
+      // Format dates as YYYY-MM-DD
+      const formatDate = (d: Date) => d.toISOString().split('T')[0];
+      const start = formatDate(startDate);
+      const end = formatDate(endDate);
       
-      console.log('API Response:', response.status, response.data);
+      console.log(`Date range: ${start} to ${end}`);
       
-      if (!Array.isArray(response.data)) {
-        console.error('Unexpected response format:', response.data);
-        throw new Error('Invalid response format from server');
+      // Get all dates in the month
+      const daysInMonth = eachDayOfInterval({ start: startDate, end: endDate });
+      console.log(`Checking ${daysInMonth.length} days in month`);
+      
+      // Fetch attendance for each day in the month
+      const allAttendanceRecords = [];
+      
+      for (const day of daysInMonth) {
+        const formattedDate = format(day, 'yyyy-MM-dd');
+        console.log(`Fetching attendance for date: ${formattedDate}`);
+        
+        try {
+          const dayRecords = await getAttendanceByDate(formattedDate);
+          console.log(`Found ${dayRecords.length} records for ${formattedDate}`);
+          
+          if (dayRecords.length > 0) {
+            console.log('Sample record:', JSON.stringify(dayRecords[0], null, 2));
+            allAttendanceRecords.push(...dayRecords);
+          }
+        } catch (error) {
+          console.error(`Error fetching attendance for ${formattedDate}:`, error);
+        }
       }
+      
+      console.log(`Total records fetched: ${allAttendanceRecords.length}`);
       
       // Transform the data into a date-based structure with employee ID as key
       const attendanceByDate: Record<string, any[]> = {};
       
-      response.data.forEach((record: any) => {
-        if (!record.date) {
+      allAttendanceRecords.forEach((record) => {
+        // Use either date or attendanceDate field, whichever exists
+        const recordDate = record.date || record.attendanceDate;
+        if (!recordDate) {
           console.warn('Record missing date field:', record);
           return;
         }
-        if (!attendanceByDate[record.date]) {
-          attendanceByDate[record.date] = [];
+        
+        // Normalize the date format to YYYY-MM-DD
+        const normalizedDate = format(new Date(recordDate), 'yyyy-MM-dd');
+        
+        if (!attendanceByDate[normalizedDate]) {
+          attendanceByDate[normalizedDate] = [];
         }
-        // Ensure employee_id is properly set from the record
-        if (!record.employee_id && record.employee_id !== 0) {
-          console.warn('Record missing employee_id:', record);
-          return;
-        }
-        attendanceByDate[record.date].push({
+        
+        attendanceByDate[normalizedDate].push({
           ...record,
-          employee_id: record.employee_id.toString() // Ensure consistent string comparison
+          // Handle both employee_id and employeeId fields
+          employee_id: record.employee_id?.toString() || record.employeeId?.toString() || ''
         });
       });
       
-      console.log(`Processed ${response.data.length} records into ${Object.keys(attendanceByDate).length} dates`);
-      console.log('Sample attendance data:', JSON.stringify(attendanceByDate, null, 2).substring(0, 500) + '...');
+      console.log(`Processed ${allAttendanceRecords.length} records into ${Object.keys(attendanceByDate).length} unique dates`);
+      
+      if (Object.keys(attendanceByDate).length > 0) {
+        console.log('Sample attendance data by date:', Object.entries(attendanceByDate)[0]);
+      } else {
+        console.log('No attendance data available for the selected month');
+        // Show a toast to inform the user
+        toast.info('No attendance records found for the selected month');
+      }
       
       setAttendanceData(attendanceByDate);
       return attendanceByDate;
@@ -128,19 +170,14 @@ const SalariesTab: React.FC = () => {
 
   // Calculate salaries based on attendance and allocated leaves
   const calculateSalaries = (employees: Employee[], attendanceData: Record<string, any[]>): SalaryData[] => {
-    console.log('Calculating salaries with employees:', employees);
-    console.log('Attendance data:', attendanceData);
-    
     const start = startOfMonth(currentDate);
     const end = endOfMonth(currentDate);
     const totalWorkingDays = getWorkingDaysInMonth(currentDate);
-    console.log(`Total working days in month: ${totalWorkingDays} (${format(start, 'MMM yyyy')})`);
     
     // Flatten attendance data into a single array of records
     const allAttendance = Object.values(attendanceData).flat();
     
     return employees.map(employee => {
-      console.log(`\nProcessing employee: ${employee.id} - ${employee.name}`);
       let presentDays = 0;
       let halfDays = 0;
       let leaveDays = 0;
@@ -154,14 +191,10 @@ const SalariesTab: React.FC = () => {
                `EMP${recordId}` === employeeId;
       });
       
-      console.log(`Found ${allEmployeeAttendance.length} attendance records for ${employee.id}`);
-      
       // Process each attendance record for this employee
       allEmployeeAttendance.forEach(record => {
         const date = new Date(record.date);
         if (isWeekend(date)) return; // Skip weekends
-        
-        console.log(`Processing record for ${record.date}: ${record.status}`);
         
         if (record.status === 'present') {
           presentDays++;
@@ -175,9 +208,6 @@ const SalariesTab: React.FC = () => {
       // Calculate working days after deducting allocated leaves
       const allocatedLeaves = employee.totalLeaves || 0;
       const effectiveWorkingDays = Math.max(0, totalWorkingDays - allocatedLeaves);
-      
-      console.log(`Employee ${employee.id} - Present: ${presentDays}, Half-days: ${halfDays}, Leave: ${leaveDays}`);
-      console.log(`Allocated leaves: ${allocatedLeaves}, Effective working days: ${effectiveWorkingDays}`);
       
       // Calculate daily rate based on effective working days
       const dailyRate = effectiveWorkingDays > 0 ? (employee.salary / effectiveWorkingDays) : 0;
@@ -207,7 +237,6 @@ const SalariesTab: React.FC = () => {
   // Fetch all necessary data
   const fetchSalaries = useCallback(async (date: Date) => {
     const monthKey = format(date, 'yyyy-MM');
-    console.log(`Fetching salaries for ${monthKey}`);
     
     try {
       setLoading(true);
@@ -226,7 +255,6 @@ const SalariesTab: React.FC = () => {
       setSalaries(calculatedSalaries);
       
     } catch (error) {
-      console.error('Error fetching salary data:', error);
       toast.error('Failed to load salary data');
     } finally {
       setLoading(false);
@@ -273,8 +301,22 @@ const SalariesTab: React.FC = () => {
   return (
     <TabsContent value="salaries" className="p-4">
       <div className="mb-6">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-2xl font-semibold">Salary Information</h2>
+        <div className="flex items-center justify-between mb-4">
+        <h2 className="text-2xl font-bold">Employee Salaries</h2>
+        <Button 
+          variant="outline" 
+          onClick={addSampleAttendance}
+          disabled={loading}
+        >
+          {loading ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Adding Data...
+            </>
+          ) : (
+            'Add Sample Data'
+          )}
+        </Button>
           <div className="flex items-center space-x-2">
             <Button variant="outline" size="sm" onClick={handlePreviousMonth}>
               Previous

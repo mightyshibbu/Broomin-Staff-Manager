@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Generate Sample Data</title>
+    <script type="module">
+        import { generateSampleAttendanceData } from '../src/utils/sampleDataGenerator.js';
+        
+        console.log('Initializing...');
+        
+        generateSampleAttendanceData()
+            .then(success => {
+                if (success) {
+                    console.log('✅ Successfully generated sample data!');
+                } else {
+                    console.error('❌ Failed to generate sample data');
+                }
+            })
+            .catch(error => {
+                console.error('❌ Error:', error);
+            });
+    </script>
+</head>
+<body>
+    <h1>Generating Sample Data...</h1>
+    <p>Check the browser console for progress and completion status.</p>
+</body>
+</html>

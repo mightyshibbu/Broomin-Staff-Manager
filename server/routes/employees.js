@@ -1,28 +1,43 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
+const { query } = db;
 
 // Get all employees with optional filtering
 router.get('/', async (req, res) => {
+  console.log('GET /api/employees - Request received');
+  console.log('Query parameters:', req.query);
+  
   const { status } = req.query;
-  let query = 'SELECT * FROM employees';
+  let sql = 'SELECT * FROM employees';
   const params = [];
   
   if (status) {
-    query += ' WHERE status = ?';
+    sql += ' WHERE status = ?';
     params.push(status);
+    console.log('Filtering by status:', status);
   }
   
-  query += ' ORDER BY name';
+  sql += ' ORDER BY name';
+  console.log('Executing SQL:', sql, 'with params:', params);
   
   try {
-    const [rows] = await db.query(query, params);
+    console.log('Attempting to execute query...');
+    const rows = await query(sql, params);
+    console.log('Query successful, rows returned:', rows.length);
     res.json(rows);
   } catch (error) {
-    console.error('Error fetching employees:', error);
+    console.error('Error in GET /api/employees:', {
+      message: error.message,
+      stack: error.stack,
+      sql: sql,
+      params: params
+    });
     res.status(500).json({ 
       error: 'Error fetching employees',
-      details: error.message 
+      details: error.message,
+      sql: sql,
+      params: params
     });
   }
 });
@@ -30,14 +45,17 @@ router.get('/', async (req, res) => {
 // Get employee by ID
 router.get('/:id', async (req, res) => {
   try {
-    const [rows] = await db.query('SELECT * FROM employees WHERE id = ?', [req.params.id]);
-    if (rows.length === 0) {
+    const rows = await query('SELECT * FROM employees WHERE id = ?', [req.params.id]);
+    if (!rows || rows.length === 0) {
       return res.status(404).json({ error: 'Employee not found' });
     }
     res.json(rows[0]);
   } catch (error) {
     console.error('Error fetching employee:', error);
-    res.status(500).json({ error: 'Error fetching employee' });
+    res.status(500).json({ 
+      error: 'Error fetching employee',
+      details: error.message 
+    });
   }
 });
 

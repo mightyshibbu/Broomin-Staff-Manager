@@ -37,12 +37,6 @@ A comprehensive staff management system with attendance tracking, built with Rea
 
 3. **Access the application**
    - Frontend: http://localhost:5173
-   - Adminer (Database UI): http://localhost:8080
-     - System: MySQL
-     - Server: db
-     - Username: broomin_user
-     - Password: broomin_password
-     - Database: broomin_db
 
 ## Project Structure
 

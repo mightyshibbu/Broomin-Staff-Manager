@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+import localDB from './localDb';
 
 export interface Employee {
   id: string;
@@ -13,21 +13,10 @@ export interface Employee {
   totalLeaves: number;
 }
 
-// Helper function to handle API responses
-const handleResponse = async (response: Response) => {
-  const data = await response.json();
-  if (!response.ok) {
-    const error = (data && data.message) || response.statusText;
-    throw new Error(error);
-  }
-  return data;
-};
-
 // Fetch all employees
-export const fetchEmployees = async () => {
+export const fetchEmployees = async (): Promise<Employee[]> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/employees`);
-    return await handleResponse(response);
+    return await localDB.getEmployees();
   } catch (error) {
     console.error('Error fetching employees:', error);
     throw error;
@@ -35,19 +24,14 @@ export const fetchEmployees = async () => {
 };
 
 // Create a new employee
-export const createEmployee = async (employeeData: Omit<Employee, 'id' | 'status'>) => {
+export const createEmployee = async (employeeData: Omit<Employee, 'id' | 'status'>): Promise<string> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/employees`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        ...employeeData,
-        status: 'active' // Default status for new employees
-      }),
+    const id = await localDB.addEmployee({
+      ...employeeData,
+      status: 'active', // Default status for new employees
+      totalLeaves: employeeData.totalLeaves || 0
     });
-    return await handleResponse(response);
+    return id;
   } catch (error) {
     console.error('Error creating employee:', error);
     throw error;
@@ -55,16 +39,9 @@ export const createEmployee = async (employeeData: Omit<Employee, 'id' | 'status
 };
 
 // Update an employee
-export const updateEmployee = async (id: string, employeeData: Partial<Employee>) => {
+export const updateEmployee = async (id: string, employeeData: Partial<Employee>): Promise<void> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/employees/${id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(employeeData),
-    });
-    return await handleResponse(response);
+    await localDB.updateEmployee(id, employeeData);
   } catch (error) {
     console.error('Error updating employee:', error);
     throw error;
@@ -72,12 +49,9 @@ export const updateEmployee = async (id: string, employeeData: Partial<Employee>
 };
 
 // Delete an employee
-export const deleteEmployee = async (id: string) => {
+export const deleteEmployee = async (id: string): Promise<void> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/employees/${id}`, {
-      method: 'DELETE',
-    });
-    return await handleResponse(response);
+    await localDB.deleteEmployee(id);
   } catch (error) {
     console.error('Error deleting employee:', error);
     throw error;
@@ -85,18 +59,11 @@ export const deleteEmployee = async (id: string) => {
 };
 
 // Toggle employee status (active/inactive)
-export const toggleEmployeeStatus = async (id: string, currentStatus: string) => {
+export const toggleEmployeeStatus = async (id: string, currentStatus: string): Promise<void> => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/employees/${id}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        status: currentStatus === 'active' ? 'inactive' : 'active'
-      }),
+    await localDB.updateEmployee(id, {
+      status: currentStatus === 'active' ? 'inactive' : 'active' as const
     });
-    return await handleResponse(response);
   } catch (error) {
     console.error('Error toggling employee status:', error);
     throw error;
@@ -106,11 +73,7 @@ export const toggleEmployeeStatus = async (id: string, currentStatus: string) =>
 // Fetch attendance for a specific date
 export const fetchAttendance = async (date: string) => {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/attendance/date/${date}`);
-    if (!response.ok) {
-      throw new Error('Failed to fetch attendance');
-    }
-    return await response.json();
+    return await localDB.getAttendance(date);
   } catch (error) {
     console.error('Error fetching attendance:', error);
     throw error;
@@ -120,19 +83,12 @@ export const fetchAttendance = async (date: string) => {
 // Mark attendance
 export const markAttendance = async (employeeId: string, status: string, date: string) => {
   try {
-    const response = await fetch(`${API_BASE_URL}/attendance`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ employeeId, status, date }),
+    return await localDB.markAttendance({
+      employeeId,
+      status: status as 'present' | 'absent' | 'half-day' | 'leave',
+      date,
+      timestamp: new Date().toISOString(),
     });
-    
-    if (!response.ok) {
-      throw new Error('Failed to mark attendance');
-    }
-    
-    return await response.json();
   } catch (error) {
     console.error('Error marking attendance:', error);
     throw error;

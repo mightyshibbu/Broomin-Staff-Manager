@@ -1,5 +1,5 @@
-# Use the official Node.js image with the desired version
-FROM node:18-alpine
+# Use Node.js 20 for better-sqlite3 compatibility
+FROM node:20-alpine
 
 # Set the working directory in the container
 WORKDIR /app
@@ -16,5 +16,8 @@ COPY . .
 # Expose the port the app runs on
 EXPOSE 3000
 
+# Set environment variables
+ENV HOST=0.0.0.0
+
 # Start the development server
-CMD ["npm", "run", "dev"]
+CMD ["npm", "run", "dev", "--", "--host"]
